@@ -1,0 +1,22 @@
+version: '3.8'
+
+services:
+  server:
+    build: ./server
+    container_name: fxxk-git-server
+    ports:
+      - "3000:3000"
+    volumes:
+      - /Users/aoizz/Development:/repos:rw
+    environment:
+      - NODE_ENV=production
+    restart: unless-stopped
+
+  client:
+    build: ./client
+    container_name: fxxk-git-client
+    ports:
+      - "8080:80"
+    depends_on:
+      - server
+    restart: unless-stopped

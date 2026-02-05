@@ -1,0 +1,15 @@
+{
+  "name": "fxxk-git-server",
+  "version": "1.0.0",
+  "description": "Git Cherry-pick Tool Backend",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.18.2",
+    "simple-git": "^3.22.0"
+  }
+}
