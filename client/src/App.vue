@@ -1,209 +1,286 @@
 <template>
   <div class="app-container">
-    <el-card class="main-card">
+    <el-card class="main-card" shadow="hover">
       <template #header>
         <div class="card-header">
-          <span>Git Cherry-pick Tool</span>
+          <div class="header-left">
+            <el-icon class="logo-icon" :size="24"><Monitor /></el-icon>
+            <span class="title">Git Cherry-pick Tool</span>
+          </div>
+          <el-button type="primary" @click="openBrowseDialog" plain>
+            <el-icon class="el-icon--left"><FolderOpened /></el-icon>
+            打开项目
+          </el-button>
         </div>
       </template>
 
-      <!-- 项目路径选择 -->
-      <el-form :inline="true" class="form-section">
-        <el-form-item label="项目路径">
-          <el-input
-            v-model="repoPath"
-            placeholder="点击右侧按钮选择项目"
-            style="width: 400px"
-            readonly
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="openBrowseDialog">
-            打开项目
-          </el-button>
-        </el-form-item>
-        <el-tag v-if="repoValid === true" type="success">有效仓库</el-tag>
-        <el-tag v-if="repoValid === false" type="danger">无效路径</el-tag>
-      </el-form>
-
-      <!-- 目录选择对话框 -->
-      <el-dialog v-model="browseDialogVisible" title="选择 Git 项目" width="600px">
-        <div class="browse-header">
-          <el-button
-            :disabled="currentBrowsePath === '/repos' || currentBrowsePath === '/'"
-            @click="goToParent"
-            size="small"
-          >
-            返回上级
-          </el-button>
-          <span class="current-path">{{ currentBrowsePath }}</span>
-        </div>
-        <div class="directory-list" v-loading="browseLoading">
-          <div
-            v-for="dir in directories"
-            :key="dir.path"
-            class="directory-item"
-            :class="{ 'is-git-repo': dir.isGitRepo }"
-            @dblclick="dir.isGitRepo ? selectRepo(dir) : browseTo(dir.path)"
-          >
-            <span class="dir-icon">{{ dir.isGitRepo ? '📦' : '📁' }}</span>
-            <span class="dir-name">{{ dir.name }}</span>
-            <el-tag v-if="dir.isGitRepo" size="small" type="success">Git</el-tag>
-            <el-button
-              v-if="dir.isGitRepo"
-              type="primary"
-              size="small"
-              @click.stop="selectRepo(dir)"
-              style="margin-left: auto"
-            >
-              选择
-            </el-button>
-            <el-button
-              v-else
-              size="small"
-              @click.stop="browseTo(dir.path)"
-              style="margin-left: auto"
-            >
-              进入
-            </el-button>
-          </div>
-          <el-empty v-if="!browseLoading && directories.length === 0" description="没有子目录" />
-        </div>
-      </el-dialog>
-
-      <!-- 筛选条件 -->
-      <el-form :inline="true" class="form-section" v-if="repoValid">
-        <el-form-item label="源分支">
-          <el-select v-model="sourceBranch" placeholder="选择源分支" style="width: 180px" @change="saveToCache">
-            <el-option
-              v-for="branch in branches"
-              :key="branch"
-              :label="branch"
-              :value="branch"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item>
-          <el-button
-            :icon="Switch"
-            circle
-            @click="swapBranches"
-            title="互换分支"
-          />
-        </el-form-item>
-        <el-form-item label="目标分支">
-          <el-select v-model="targetBranch" placeholder="选择目标分支" style="width: 180px" @change="saveToCache">
-            <el-option
-              v-for="branch in branches"
-              :key="branch"
-              :label="branch"
-              :value="branch"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="提交人">
-          <div class="author-input-wrapper">
-            <el-input
-              v-model="authorInput"
-              placeholder="输入后回车"
-              style="width: 140px"
-              @keyup.enter="addAuthor"
-            />
-            <div class="author-tags" v-if="authors.length > 0">
-              <el-tag
-                v-for="(author, index) in authors"
-                :key="index"
-                closable
-                @close="removeAuthor(index)"
-                size="small"
-              >
-                {{ author }}
-              </el-tag>
+      <!-- 项目信息 -->
+      <transition name="el-fade-in">
+        <div class="project-section" v-if="repoPath">
+          <div class="info-card" :class="{ 'is-valid': repoValid, 'is-invalid': !repoValid }">
+            <div class="info-icon">
+              <el-icon><FolderOpened /></el-icon>
+            </div>
+            <div class="info-content">
+              <span class="label">当前项目</span>
+              <div class="path-row">
+                <span class="path" :title="repoPath">{{ repoPath }}</span>
+                <el-tag :type="repoValid ? 'success' : 'danger'" size="small" effect="dark" round>
+                  {{ repoValid ? '已连接' : '无效' }}
+                </el-tag>
+              </div>
             </div>
           </div>
-        </el-form-item>
-        <el-form-item label="开始时间">
-          <el-date-picker
-            v-model="sinceDate"
-            type="datetime"
-            placeholder="选择时间"
-            style="width: 200px"
-            format="YYYY-MM-DD HH:mm:ss"
-            value-format="YYYY-MM-DDTHH:mm:ss"
-            @change="saveToCache"
-          />
-        </el-form-item>
-        <el-form-item label="截止时间">
-          <el-date-picker
-            v-model="untilDate"
-            type="datetime"
-            placeholder="可选"
-            style="width: 200px"
-            format="YYYY-MM-DD HH:mm:ss"
-            value-format="YYYY-MM-DDTHH:mm:ss"
-            @change="saveToCache"
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="compareCommits" :loading="comparing">
-            查询
-          </el-button>
-        </el-form-item>
-      </el-form>
+        </div>
+      </transition>
 
-      <!-- 提交列表 -->
-      <div v-if="missingCommits.length > 0" class="commits-section">
-        <div class="commits-header">
-          <span>目标分支缺失的提交 ({{ missingCommits.length }} 条)</span>
-          <div>
-            <el-checkbox v-model="selectAll" @change="toggleSelectAll">全选</el-checkbox>
-            <el-button
-              type="warning"
-              size="small"
-              :disabled="selectedCommits.length === 0"
-              @click="batchCherryPick"
-              :loading="batchPicking"
-              style="margin-left: 16px"
-            >
-              批量 Cherry-pick ({{ selectedCommits.length }})
-            </el-button>
+      <!-- 欢迎提示 -->
+      <el-empty v-if="!repoPath" description="请先选择一个 Git 项目" :image-size="200">
+        <template #image>
+          <el-icon :size="100" color="#dcdfe6"><FolderOpened /></el-icon>
+        </template>
+      </el-empty>
+
+      <!-- 筛选条件 -->
+      <transition name="el-zoom-in-top">
+        <div class="filter-section" v-if="repoValid">
+          <div class="section-title">
+            <el-icon><Search /></el-icon>
+            <span>筛选条件</span>
+          </div>
+          
+          <div class="filter-grid">
+            <div class="filter-group branch-group">
+              <div class="filter-item">
+                <span class="label">源分支</span>
+                <el-select v-model="sourceBranch" placeholder="选择源分支" @change="saveToCache" filterable>
+                  <template #prefix><el-icon><Connection /></el-icon></template>
+                  <el-option v-for="branch in branches" :key="branch" :label="branch" :value="branch" />
+                </el-select>
+              </div>
+
+              <el-button class="swap-btn" circle :icon="Switch" @click="swapBranches" title="互换分支" />
+
+              <div class="filter-item">
+                <span class="label">目标分支</span>
+                <el-select v-model="targetBranch" placeholder="选择目标分支" @change="saveToCache" filterable>
+                  <template #prefix><el-icon><Connection /></el-icon></template>
+                  <el-option v-for="branch in branches" :key="branch" :label="branch" :value="branch" />
+                </el-select>
+              </div>
+            </div>
+
+            <div class="filter-group time-group">
+              <div class="filter-item">
+                <span class="label">时间范围</span>
+                <div class="date-range">
+                  <el-date-picker
+                    v-model="sinceDate"
+                    type="datetime"
+                    placeholder="开始时间"
+                    format="YYYY-MM-DD HH:mm"
+                    value-format="YYYY-MM-DDTHH:mm:ss"
+                    @change="saveToCache"
+                    :prefix-icon="Calendar"
+                  />
+                  <span class="date-separator">至</span>
+                  <el-date-picker
+                    v-model="untilDate"
+                    type="datetime"
+                    placeholder="截止时间 (可选)"
+                    format="YYYY-MM-DD HH:mm"
+                    value-format="YYYY-MM-DDTHH:mm:ss"
+                    @change="saveToCache"
+                    :prefix-icon="Calendar"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div class="filter-group author-group">
+              <div class="filter-item">
+                <span class="label">提交人</span>
+                <div class="author-wrapper">
+                  <div class="input-row">
+                    <el-input
+                      v-model="authorInput"
+                      placeholder="输入后按 Enter"
+                      @keyup.enter="addAuthor"
+                      class="author-input"
+                    >
+                      <template #prefix><el-icon><User /></el-icon></template>
+                    </el-input>
+                    <div class="tags-container">
+                      <el-tag
+                        v-for="(author, index) in authors"
+                        :key="index"
+                        closable
+                        @close="removeAuthor(index)"
+                        size="small"
+                        effect="plain"
+                      >
+                        {{ author }}
+                      </el-tag>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            <div class="action-row">
+              <el-button type="primary" @click="compareCommits" :loading="comparing" size="large" class="search-btn">
+                <el-icon class="el-icon--left"><Search /></el-icon>
+                查询提交
+              </el-button>
+            </div>
           </div>
         </div>
+      </transition>
 
-        <el-table :data="missingCommits" style="width: 100%" @selection-change="handleSelectionChange">
-          <el-table-column type="selection" width="55" />
-          <el-table-column prop="shortHash" label="Hash" width="80" />
-          <el-table-column prop="date" label="日期" width="180">
-            <template #default="{ row }">
-              {{ formatDate(row.date) }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="author" label="作者" width="120" />
-          <el-table-column prop="message" label="提交信息" show-overflow-tooltip />
-          <el-table-column label="操作" width="100" fixed="right">
-            <template #default="{ row }">
+      <!-- 提交列表 -->
+      <transition name="el-zoom-in-bottom">
+        <div class="results-section" v-if="compared">
+          <div class="commits-header">
+            <div class="header-title">
+              <el-icon><List /></el-icon>
+              <span>缺失的提交</span>
+              <el-tag type="info" round size="small" class="count-tag">{{ missingCommits.length }}</el-tag>
+            </div>
+            <div class="commits-actions">
+              <el-checkbox v-model="selectAll" @change="toggleSelectAll" border size="small">全选</el-checkbox>
               <el-button
-                type="primary"
+                type="warning"
                 size="small"
-                @click="singleCherryPick(row)"
-                :loading="row.picking"
+                :disabled="selectedCommits.length === 0"
+                @click="batchCherryPick"
+                :loading="batchPicking"
               >
-                Pick
+                批量 Pick（{{ selectedCommits.length }}）
               </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
+            </div>
+          </div>
+
+          <el-table
+            :data="missingCommits"
+            @selection-change="handleSelectionChange"
+            stripe
+            highlight-current-row
+            class="commits-table"
+          >
+            <el-table-column type="selection" width="45" />
+            <el-table-column prop="shortHash" label="Hash" width="120">
+              <template #default="{ row }">
+                <span class="hash-badge">{{ row.shortHash }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="时间" width="160">
+              <template #default="{ row }">
+                <span class="time-text">{{ formatDate(row.date) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="author" label="作者" width="120">
+              <template #default="{ row }">
+                <div class="author-cell">
+                  <el-icon><User /></el-icon>
+                  <span>{{ row.author }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column prop="message" label="提交信息" show-overflow-tooltip>
+               <template #default="{ row }">
+                 <span class="commit-msg">{{ row.message }}</span>
+               </template>
+            </el-table-column>
+            <el-table-column label="操作" width="90" fixed="right" align="center">
+              <template #default="{ row }">
+                <el-button
+                  type="primary"
+                  size="small"
+                  @click="singleCherryPick(row)"
+                  :loading="row.picking"
+                  link
+                >
+                  Pick
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <el-empty v-if="missingCommits.length === 0" description="目标分支已包含所有提交" :image-size="100" />
+        </div>
+      </transition>
+    </el-card>
+
+    <!-- 目录选择对话框 -->
+    <el-dialog v-model="browseDialogVisible" title="选择 Git 项目" width="600px" class="browse-dialog">
+      <div class="browse-nav">
+        <el-button
+          :disabled="currentBrowsePath === '/repos' || currentBrowsePath === '/'"
+          @click="goToParent"
+          plain
+          size="small"
+        >
+          <el-icon><FolderOpened /></el-icon> 上级
+        </el-button>
+        <div class="path-display">{{ currentBrowsePath }}</div>
       </div>
 
-      <el-empty v-else-if="compared && missingCommits.length === 0" description="没有缺失的提交" />
-    </el-card>
+      <div class="browse-list" v-loading="browseLoading">
+        <div
+          v-for="dir in directories"
+          :key="dir.path"
+          class="browse-item"
+          :class="{ 'is-repo': dir.isGitRepo }"
+          @dblclick="dir.isGitRepo ? selectRepo(dir) : browseTo(dir.path)"
+        >
+          <div class="item-main">
+             <el-icon class="item-icon" :size="20" :color="dir.isGitRepo ? '#67C23A' : '#909399'">
+               <component :is="dir.isGitRepo ? 'Connection' : 'FolderOpened'" />
+             </el-icon>
+             <span class="item-name">{{ dir.name }}</span>
+             <el-tag v-if="dir.isGitRepo" size="small" type="success" effect="plain">Git Repo</el-tag>
+          </div>
+          <div class="item-action">
+             <el-button
+               v-if="dir.isGitRepo"
+               type="primary"
+               size="small"
+               @click.stop="selectRepo(dir)"
+             >
+               选择
+             </el-button>
+             <el-button
+               v-else
+               size="small"
+               @click.stop="browseTo(dir.path)"
+               text
+             >
+               进入
+             </el-button>
+          </div>
+        </div>
+        <el-empty v-if="!browseLoading && directories.length === 0" description="空目录" :image-size="60" />
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Switch } from '@element-plus/icons-vue'
+import {
+  Switch,
+  FolderOpened,
+  Connection,
+  User,
+  Calendar,
+  Search,
+  List,
+  Check,
+  Close,
+  Refresh,
+  Monitor
+} from '@element-plus/icons-vue'
 import * as gitApi from './api/git'
 
 const CACHE_KEY = 'git-cherry-pick-cache'
@@ -224,7 +301,6 @@ const selectedCommits = ref([])
 const selectAll = ref(false)
 const batchPicking = ref(false)
 
-// 目录浏览相关
 const browseDialogVisible = ref(false)
 const browseLoading = ref(false)
 const currentBrowsePath = ref('/repos')
@@ -240,7 +316,6 @@ function getTodayStart() {
 const formatDate = (dateStr) => {
   const date = new Date(dateStr)
   return date.toLocaleString('zh-CN', {
-    year: 'numeric',
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
@@ -282,6 +357,7 @@ const swapBranches = () => {
   sourceBranch.value = targetBranch.value
   targetBranch.value = temp
   saveToCache()
+  compareCommits()
 }
 
 const addAuthor = () => {
@@ -413,7 +489,7 @@ const compareCommits = async () => {
 
 const handleSelectionChange = (selection) => {
   selectedCommits.value = selection
-  selectAll.value = selection.length === missingCommits.value.length
+  selectAll.value = selection.length === missingCommits.value.length && missingCommits.value.length > 0
 }
 
 const toggleSelectAll = (val) => {
@@ -507,36 +583,219 @@ onMounted(() => {
 })
 </script>
 
-<style>
-body {
-  margin: 0;
-  padding: 0;
-  background-color: #f5f7fa;
-}
-
+<style scoped>
 .app-container {
-  padding: 20px;
   min-height: 100vh;
+  background: #f0f2f5;
+  padding: 40px 20px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
 }
 
 .main-card {
-  max-width: 1400px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: 1200px;
+  border-radius: 12px;
+  overflow: hidden;
+  transition: all 0.3s;
 }
 
 .card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logo-icon {
+  color: #409eff;
+}
+
+.title {
   font-size: 20px;
-  font-weight: bold;
+  font-weight: 600;
+  color: #1f2f3d;
 }
 
-.form-section {
-  margin-bottom: 20px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid #ebeef5;
+/* Project Info Section */
+.project-section {
+  margin-bottom: 24px;
 }
 
-.commits-section {
-  margin-top: 20px;
+.info-card {
+  display: flex;
+  align-items: center;
+  padding: 16px 20px;
+  background: #f8f9fa;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  gap: 16px;
+  transition: all 0.3s;
+}
+
+.info-card.is-valid {
+  border-color: #e1f3d8;
+  background: #f0f9eb;
+}
+
+.info-card.is-invalid {
+  border-color: #fde2e2;
+  background: #fef0f0;
+}
+
+.info-icon {
+  font-size: 24px;
+  color: #909399;
+}
+
+.is-valid .info-icon {
+  color: #67c23a;
+}
+
+.is-invalid .info-icon {
+  color: #f56c6c;
+}
+
+.info-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.info-content .label {
+  font-size: 12px;
+  color: #909399;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.path-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.path-row .path {
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 15px;
+  font-weight: 500;
+  color: #303133;
+  word-break: break-all;
+}
+
+/* Filter Section */
+.filter-section {
+  background: #fff;
+  margin-bottom: 24px;
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.filter-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.filter-group {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.branch-group {
+  align-items: center;
+}
+
+.filter-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-width: 200px;
+}
+
+.filter-item .label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #606266;
+}
+
+.swap-btn {
+  margin-top: 24px; /* Align with inputs */
+  transform: rotate(90deg);
+}
+
+.author-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.input-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.author-input {
+  width: 300px;
+  flex-shrink: 0;
+}
+
+.tags-container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 24px;
+  flex: 1;
+}
+
+.date-range {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.date-separator {
+  color: #909399;
+  font-size: 13px;
+}
+
+.action-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.search-btn {
+  padding-left: 32px;
+  padding-right: 32px;
+  font-weight: 600;
+}
+
+/* Results Section */
+.results-section {
+  margin-top: 24px;
+  border-top: 1px solid #ebeef5;
+  padding-top: 24px;
 }
 
 .commits-header {
@@ -544,71 +803,163 @@ body {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 16px;
+}
+
+.header-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 600;
+  color: #303133;
 }
 
-.browse-header {
+.count-tag {
+  font-weight: normal;
+}
+
+.commits-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #ebeef5;
+  gap: 16px;
 }
 
-.current-path {
-  font-family: monospace;
-  color: #606266;
-  font-size: 14px;
+.commits-table {
+  width: 100%;
 }
 
-.directory-list {
-  max-height: 400px;
-  overflow-y: auto;
-}
-
-.directory-item {
-  display: flex;
-  align-items: center;
-  padding: 10px 12px;
+.hash-badge {
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  background: #ecf5ff;
+  color: #409eff;
+  padding: 2px 6px;
   border-radius: 4px;
-  cursor: pointer;
-  transition: background-color 0.2s;
+  font-size: 12px;
+  border: 1px solid #d9ecff;
 }
 
-.directory-item:hover {
-  background-color: #f5f7fa;
+.time-text {
+  color: #606266;
+  font-size: 13px;
 }
 
-.directory-item.is-git-repo {
-  background-color: #f0f9eb;
-}
-
-.directory-item.is-git-repo:hover {
-  background-color: #e1f3d8;
-}
-
-.dir-icon {
-  margin-right: 8px;
-  font-size: 18px;
-}
-
-.dir-name {
-  flex: 1;
-  font-size: 14px;
-  margin-right: 8px;
-}
-
-.author-input-wrapper {
+.author-cell {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.author-tags {
+.author-cell .el-avatar {
+  flex-shrink: 0;
+}
+
+.commit-msg {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Browse Dialog */
+.browse-nav {
   display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 8px 12px;
+  background: #f5f7fa;
+  border-radius: 6px;
+}
+
+.path-display {
+  flex: 1;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 13px;
+  color: #606266;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browse-list {
+  height: 400px;
+  overflow-y: auto;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+}
+
+.browse-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid #ebeef5;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.browse-item:last-child {
+  border-bottom: none;
+}
+
+.browse-item:hover {
+  background: #f5f7fa;
+}
+
+.browse-item.is-repo {
+  background: #f0f9eb;
+}
+
+.browse-item.is-repo:hover {
+  background: #e1f3d8;
+}
+
+.item-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  overflow: hidden;
+}
+
+.item-name {
+  font-size: 14px;
+  color: #303133;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item-action {
+  margin-left: 12px;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+  .app-container {
+    padding: 12px;
+  }
+  
+  .filter-group {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  
+  .swap-btn {
+    transform: rotate(90deg);
+    align-self: center;
+    margin: 8px 0;
+  }
+  
+  .date-range {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  
+  .date-separator {
+    text-align: center;
+    transform: rotate(90deg);
+  }
 }
 </style>
